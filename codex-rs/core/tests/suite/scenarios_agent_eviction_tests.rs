@@ -114,7 +114,7 @@ async fn idle_eviction_preserves_worker_context_for_followup(
             "list_agents",
             json!({"path_prefix": "/root/worker"}),
             "send_message",
-            "Continue the migration using the new API.",
+            "opaque-worker-message",
         )
     } else {
         (
@@ -141,18 +141,19 @@ async fn idle_eviction_preserves_worker_context_for_followup(
         ),
     ] {
         let call_id = format!("eviction-{tool}");
+        let mut call = ev_function_call_with_namespace(
+            &call_id,
+            "collaboration",
+            tool,
+            &arguments.to_string(),
+        );
+        if version == MultiAgentVersion::V3 && tool == wake_tool {
+            call["item"]["encrypted_function_args"] = json!(["message"]);
+        }
         responses::mount_sse_once_match(
             &server,
             wiremock::matchers::header("thread-id", parent_id.clone()),
-            sse(vec![
-                ev_function_call_with_namespace(
-                    &call_id,
-                    "collaboration",
-                    tool,
-                    &arguments.to_string(),
-                ),
-                ev_completed("parent-call"),
-            ]),
+            sse(vec![call, ev_completed("parent-call")]),
         )
         .await;
         let expected_parent = parent_id.clone();
@@ -325,7 +326,12 @@ async fn idle_eviction_preserves_worker_context_for_followup(
             .iter()
             .filter_map(|item| match item {
                 RolloutItem::ResponseItem(item) => match &item.item {
-                    ResponseItem::AgentMessage { content, .. } => Some(content.as_slice()),
+                    ResponseItem::AgentMessage {
+                        author,
+                        recipient,
+                        content,
+                        ..
+                    } => Some((author.as_str(), recipient.as_str(), content.as_slice())),
                     _ => None,
                 },
                 _ => None,
@@ -334,8 +340,8 @@ async fn idle_eviction_preserves_worker_context_for_followup(
         assert!(
             matches!(
                 reports.as_slice(),
-                [[_, AgentMessageInputContent::EncryptedContent { encrypted_content }]]
-                    if encrypted_content == "I will continue with Mira using the new API."
+                [("/root/worker", "/root", [AgentMessageInputContent::InputText { text }])]
+                    if text == "Message Type: MESSAGE\nTask name: /root\nSender: /root/worker\nPayload:\nI will continue with Mira using the new API."
             ),
             "{reports:?}"
         );

@@ -1,5 +1,5 @@
 //! Applies captured Multi-Agent V2 catalog overrides and namespaces to tool specifications.
-//! Parameter schemas retain harness-owned encryption annotations; execution is unchanged.
+//! Catalog parameters must retain the message field and can specify its transport.
 
 use crate::session::session::Session;
 use crate::tools::context::ToolInvocation;
@@ -30,6 +30,14 @@ pub(super) fn multi_agent_v2_handler(
         if let ToolSpec::Function(tool) = handler.spec()
             && let Some(mut properties) = tool.parameters.properties
         {
+            if properties.contains_key("message")
+                && !parameters
+                    .properties
+                    .as_ref()
+                    .is_some_and(|catalog| catalog.contains_key("message"))
+            {
+                return Err("schema omits the message parameter");
+            }
             if tool.name == "spawn_agent"
                 && let Some(catalog) = parameters.properties.as_mut()
             {
@@ -53,17 +61,6 @@ pub(super) fn multi_agent_v2_handler(
                             && (name != "service_tier" || catalog.contains_key(name))
                     });
                     parameters.required = Some(required.into_boxed_slice());
-                }
-            }
-            // Argument transport requires these markers even without server encryption config.
-            for (name, schema) in *properties {
-                if schema.encrypted == Some(true) {
-                    let property = parameters
-                        .properties
-                        .as_mut()
-                        .and_then(|properties| properties.get_mut(&name))
-                        .ok_or("schema omits an encrypted parameter")?;
-                    property.encrypted = Some(true);
                 }
             }
         }

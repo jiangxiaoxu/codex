@@ -6,7 +6,7 @@ Scenario: Astra sees two environments with different permissions. One workspace 
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=a01eeae050da634f):
+00:additional_tools/developer (3; hash=182f2edb34f4778b):
         - namespace/functions; hash=63c5d48fac420328
           - custom/exec
           - function/wait
@@ -14,7 +14,7 @@ Scenario: Astra sees two environments with different permissions. One workspace 
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=6b21321b866cde4c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents

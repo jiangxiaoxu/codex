@@ -16,7 +16,7 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn) --
-00:additional_tools/developer (3; hash=15d441bd3576701d):
+00:additional_tools/developer (3; hash=69cd96c0c1ff2f01):
         - namespace/functions; hash=99d4bc1f24186798
           - custom/exec
           - function/wait
@@ -24,7 +24,7 @@ Settings:
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=6b21321b866cde4c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents

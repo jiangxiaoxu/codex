@@ -41,13 +41,7 @@ fn spawn_agent_tool_v2_requires_task_name() {
     assert!(!description.contains("max_concurrent_threads_per_session"));
     assert!(description.contains(SPAWN_AGENT_INHERITED_MODEL_GUIDANCE));
     assert!(properties.contains_key("task_name"));
-    assert!(properties.contains_key("message"));
-    assert_eq!(
-        properties
-            .get("message")
-            .and_then(|schema| schema.encrypted),
-        Some(true)
-    );
+    assert_eq!(properties["message"].encrypted, None);
     assert!(properties.contains_key("fork_turns"));
     assert!(!properties.contains_key("items"));
     assert!(!properties.contains_key("fork_context"));
@@ -262,13 +256,7 @@ fn send_message_tool_requires_message_and_has_no_output_schema() {
         .as_ref()
         .expect("send_message should use object params");
     assert!(properties.contains_key("target"));
-    assert!(properties.contains_key("message"));
-    assert_eq!(
-        properties
-            .get("message")
-            .and_then(|schema| schema.encrypted),
-        Some(true)
-    );
+    assert_eq!(properties["message"].encrypted, None);
     assert!(!properties.contains_key("interrupt"));
     assert!(!properties.contains_key("items"));
     assert_eq!(
@@ -310,13 +298,7 @@ fn followup_task_tool_requires_message_and_has_no_output_schema() {
         .as_ref()
         .expect("followup_task should use object params");
     assert!(properties.contains_key("target"));
-    assert!(properties.contains_key("message"));
-    assert_eq!(
-        properties
-            .get("message")
-            .and_then(|schema| schema.encrypted),
-        Some(true)
-    );
+    assert_eq!(properties["message"].encrypted, None);
     assert!(!properties.contains_key("items"));
     assert_eq!(
         parameters.required.as_deref(),

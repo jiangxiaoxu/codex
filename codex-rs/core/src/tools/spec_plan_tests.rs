@@ -3315,16 +3315,22 @@ async fn multi_agent_feature_selects_one_agent_tool_family() {
     );
 }
 
+#[test_case::test_case(MultiAgentVersion::V2, &["spawn_agent", "send_message", "followup_task"]; "v2")]
+#[test_case::test_case(MultiAgentVersion::V3, &["spawn_agent", "send_message"]; "v3")]
 #[tokio::test]
-async fn multi_agent_v2_message_schemas_are_encrypted() {
+async fn multi_agent_message_schemas_default_to_plaintext(
+    version: MultiAgentVersion,
+    tool_names: &[&str],
+) {
     let plan = probe(|turn| {
         set_feature(turn, Feature::MultiAgentV2, /*enabled*/ true);
+        turn.multi_agent_version = version;
     })
     .await;
     let ToolSpec::Namespace(namespace) = plan.visible_spec(MULTI_AGENT_V2_NAMESPACE) else {
         panic!("expected {MULTI_AGENT_V2_NAMESPACE} namespace");
     };
-    for tool_name in ["spawn_agent", "send_message", "followup_task"] {
+    for &tool_name in tool_names {
         let Some(ResponsesApiNamespaceTool::Function(tool)) = namespace.tools.iter().find(|tool| {
             matches!(
                 tool,
@@ -3338,12 +3344,7 @@ async fn multi_agent_v2_message_schemas_are_encrypted() {
             .properties
             .as_ref()
             .expect("tool should use object params");
-        assert_eq!(
-            properties
-                .get("message")
-                .and_then(|schema| schema.encrypted),
-            Some(true)
-        );
+        assert_eq!(properties["message"].encrypted, None, "{tool_name}");
     }
 }
 

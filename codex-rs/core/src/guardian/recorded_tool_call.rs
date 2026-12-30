@@ -166,7 +166,7 @@ pub(crate) async fn review_tool_call(
                 "unsupported tool for direct review".into(),
             ));
         };
-        let source = parsed_call.direct_source();
+        let source = parsed_call.direct_source(&step);
         let mut invocation = ToolInvocation {
             session: Arc::clone(session),
             step_context: Arc::clone(&step),

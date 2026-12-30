@@ -112,9 +112,9 @@ fn all_tool_messages(message: Value) -> Value {
 }}), Exposure::Namespaced, None; "missing_or_invalid_parameters_fall_back")]
 #[test_case(json!({"multi_agent": {
     "spawn_agent": {"parameters": r#"{"type":"object"}"#},
-    "send_message": {"parameters": r#"{"type":"object"}"#},
+    "send_message": {"parameters": r#"{"type":"object","properties":{"target":{"type":"string"}}}"#},
     "followup_task": {"parameters": r#"{"type":"object"}"#}
-}}), Exposure::Namespaced, None; "missing_encrypted_parameters_fall_back")]
+}}), Exposure::Namespaced, None; "missing_message_parameters_fall_back")]
 #[test_case(json!({"multi_agent": {"send_message": {"parameters": CATALOG_PARAMETERS}}}), Exposure::Namespaced, Some(EXPECTED_CATALOG_PARAMETERS); "sparse_parameters")]
 #[test_case(json!({"multi_agent": {"spawn_agent": {"parameters": CATALOG_SPAWN_MODEL}}}), Exposure::NamespacedWithSpawnTier, Some(CATALOG_SPAWN_MODEL); "catalog_spawn_model_exposes_service_tier_when_enabled")]
 #[test_case(json!({"multi_agent": {"spawn_agent": {"parameters": CATALOG_SPAWN_OVERRIDES}}}), Exposure::Namespaced, Some(CATALOG_SPAWN_MODEL); "catalog_cannot_enable_service_tier_or_environment_ids")]
@@ -274,9 +274,6 @@ async fn multi_agent_catalog_messages_change_only_selected_tool_fields(
                 {
                     assert!(tier.is_object());
                     expected_tool["parameters"]["properties"]["service_tier"] = tier;
-                }
-                if matches!(name, "spawn_agent" | "send_message" | "followup_task") {
-                    expected_tool["parameters"]["properties"]["message"]["encrypted"] = json!(true);
                 }
                 if matches!(exposure, Exposure::CodeMode) {
                     let description = expected_tool["description"].as_str().expect("description");

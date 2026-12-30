@@ -16,7 +16,7 @@ Settings:
   text: {"verbosity":"low"}
   tool_choice: "auto"
 -- request 1 (turn; Initial policy A) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
+00:additional_tools/developer (3; hash=3ab1a6ff0fb2a21b):
         - namespace/functions; hash=7611e06869d676cc
           - custom/exec
           - function/wait
@@ -24,7 +24,7 @@ Settings:
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=6b21321b866cde4c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -120,7 +120,7 @@ Settings:
 ## Window 2 (after request 4: input diverged at item 02)
 Settings: unavailable (items only)
 -- request 5 (items; Stored replacement before next turn) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
+00:additional_tools/developer (3; hash=3ab1a6ff0fb2a21b):
         - namespace/functions; hash=7611e06869d676cc
           - custom/exec
           - function/wait
@@ -128,7 +128,7 @@ Settings: unavailable (items only)
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=6b21321b866cde4c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -205,7 +205,7 @@ Settings: unavailable (items only)
 ## Window 3 (after request 5)
 Settings: same as window 1
 -- request 6 (turn; Unchanged policy C after compaction) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
+00:additional_tools/developer (3; hash=3ab1a6ff0fb2a21b):
         - namespace/functions; hash=7611e06869d676cc
           - custom/exec
           - function/wait
@@ -213,7 +213,7 @@ Settings: same as window 1
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=6b21321b866cde4c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents

@@ -74,22 +74,50 @@ impl std::fmt::Debug for ToolCall {
 }
 
 impl ToolCall {
-    pub(crate) fn direct_source(&self) -> ToolCallSource {
-        if self.tool_name.namespace.as_deref() == Some("collaboration")
-            && matches!(
-                self.tool_name.name.as_str(),
-                "spawn_agent" | "send_message" | "followup_task"
-            )
-            && self
-                .encrypted_function_args
-                .as_ref()
-                .is_some_and(Vec::is_empty)
+    pub(crate) fn direct_source(&self, step: &StepContext) -> ToolCallSource {
+        if !matches!(
+            self.tool_name.name.as_str(),
+            "spawn_agent" | "send_message" | "followup_task"
+        ) || !step.turn.multi_agent_version.uses_v2_runtime()
         {
-            ToolCallSource::DirectPlaintextMessage
-        } else {
+            return ToolCallSource::Direct;
+        }
+        let Some(tool) = step
+            .tool_router
+            .registered_tool(&self.tool_name)
+            .filter(|tool| is_native_agent_tool(tool, &step.turn))
+        else {
+            return ToolCallSource::Direct;
+        };
+
+        // An explicit empty list means plaintext. Keep nonempty markers opaque and
+        // only fall back to this step's schema when the provider omitted the list.
+        let encrypted = match &self.encrypted_function_args {
+            Some(args) => !args.is_empty(),
+            None => agent_message_is_encrypted(&tool.spec(), &self.tool_name.name),
+        };
+        if encrypted {
             ToolCallSource::Direct
+        } else {
+            ToolCallSource::DirectPlaintextMessage
         }
     }
+}
+
+fn agent_message_is_encrypted(spec: &ToolSpec, name: &str) -> bool {
+    let function = match spec {
+        ToolSpec::Function(tool) => Some(tool),
+        ToolSpec::Namespace(namespace) => namespace.tools.iter().find_map(|member| match member {
+            ResponsesApiNamespaceTool::Function(tool) if tool.name == name => Some(tool),
+            _ => None,
+        }),
+        _ => None,
+    };
+    function
+        .and_then(|tool| tool.parameters.properties.as_ref())
+        .and_then(|properties| properties.get("message"))
+        .and_then(|schema| schema.encrypted)
+        == Some(true)
 }
 
 pub(crate) fn tool_log_payload<'a>(

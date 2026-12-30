@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::config::Config;
 use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context;
+use crate::session::tests::update_turn_settings_for_test;
 use crate::tools::context::ToolPayload;
 use crate::tools::handlers::ListMcpResourcesHandler;
 use crate::tools::handlers::McpHandler;
@@ -97,6 +98,73 @@ async fn build_tool_call_retains_native_evidence_only_for_reviewed_mav2_tools() 
                 );
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn direct_agent_messages_use_call_metadata_then_the_registered_schema() {
+    for namespace in [None, Some("team")] {
+        let (_, mut turn) = make_session_and_context().await;
+        turn.multi_agent_version = codex_protocol::protocol::MultiAgentVersion::V2;
+        Arc::make_mut(&mut turn.config)
+            .multi_agent_v2
+            .tool_namespace = namespace.map(str::to_owned);
+        update_turn_settings_for_test(&mut turn, |settings| {
+            let model = Arc::make_mut(&mut settings.model_info);
+            model.model_messages.get_or_insert_default().tools = Some(
+                serde_json::from_value(json!({
+                    "multi_agent": {
+                        "send_message": {
+                            "parameters": json!({
+                                "type": "object",
+                                "properties": {"message": {"type": "string", "encrypted": true}}
+                            }).to_string(),
+                        }
+                    }
+                }))
+                .unwrap(),
+            );
+        });
+        let step = StepContext::for_test(Arc::new(turn));
+        let router = test_tool_router(&step, Vec::new(), Vec::new(), &[]);
+        let step = step.with_tool_router_for_test(Arc::new(router));
+        let source = |namespace: Option<&str>, name: &str, encrypted_function_args| {
+            ToolCall {
+                tool_name: ToolName::new(namespace.map(str::to_owned), name),
+                call_id: "call-message".into(),
+                payload: ToolPayload::Function {
+                    arguments: r#"{"message":"payload"}"#.to_string(),
+                },
+                encrypted_function_args,
+                native_call: None,
+            }
+            .direct_source(&step)
+        };
+
+        for name in ["spawn_agent", "followup_task"] {
+            assert_eq!(
+                source(namespace, name, None),
+                ToolCallSource::DirectPlaintextMessage
+            );
+            for marker in ["message", "opaque-marker"] {
+                assert_eq!(
+                    source(namespace, name, Some(vec![marker.to_string()])),
+                    ToolCallSource::Direct
+                );
+            }
+        }
+        assert_eq!(
+            source(namespace, "send_message", None),
+            ToolCallSource::Direct
+        );
+        assert_eq!(
+            source(namespace, "send_message", Some(Vec::new())),
+            ToolCallSource::DirectPlaintextMessage
+        );
+        assert_eq!(
+            source(Some("mcp__other"), "spawn_agent", None),
+            ToolCallSource::Direct
+        );
     }
 }
 
@@ -288,7 +356,7 @@ async fn build_tool_call_uses_namespace_for_registry_name() -> anyhow::Result<()
     );
     assert_eq!(call.call_id.as_str(), "call-namespace");
     assert_eq!(call.encrypted_function_args, Some(Vec::new()));
-    assert_eq!(call.direct_source(), ToolCallSource::Direct);
+    assert_eq!(call.direct_source(&step), ToolCallSource::Direct);
     match call.payload {
         ToolPayload::Function { arguments } => {
             assert_eq!(arguments, "{}");

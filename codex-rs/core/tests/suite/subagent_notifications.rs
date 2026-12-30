@@ -30,6 +30,7 @@ use codex_protocol::config_types::ReasoningSummary;
 use codex_protocol::items::SubAgentActivityItem;
 use codex_protocol::items::TurnItem;
 use codex_protocol::models::PermissionProfile;
+use codex_protocol::models::ResponseItem;
 use codex_protocol::openai_models::MultiAgentMessages;
 use codex_protocol::openai_models::MultiAgentRoleMessages;
 use codex_protocol::openai_models::ReasoningEffort;
@@ -2424,19 +2425,20 @@ async fn spawned_multi_agent_v2_child_inherits_parent_developer_context() -> Res
     Ok(())
 }
 
-#[test_case(None, None, Some(ReasoningEffort::Ultra), Some("medium"), false, ThreadHistoryMode::Legacy; "encrypted")]
-#[test_case(None, None, Some(ReasoningEffort::Ultra), Some("medium"), true, ThreadHistoryMode::Paginated; "plaintext")]
-#[test_case(Some("gpt-5.6-luna"), None, Some(ReasoningEffort::Ultra), Some("medium"), false, ThreadHistoryMode::Legacy; "luna encrypted leaf")]
-#[test_case(Some("gpt-5.5"), Some(ReasoningEffort::High), Some(ReasoningEffort::Ultra), Some("high"), false, ThreadHistoryMode::Paginated; "legacy encrypted leaf")]
-#[test_case(None, None, Some(ReasoningEffort::Persistent), Some("disabled"), false, ThreadHistoryMode::Paginated; "inherited persistent effort")]
-#[test_case(None, None, None, None, false, ThreadHistoryMode::Legacy; "unknown model without effort default")]
+#[test_case(None, None, Some(ReasoningEffort::Ultra), Some("medium"), None, ThreadHistoryMode::Legacy; "plaintext by default")]
+#[test_case(None, None, Some(ReasoningEffort::Ultra), Some("medium"), Some(&[]), ThreadHistoryMode::Paginated; "explicit plaintext")]
+#[test_case(None, None, Some(ReasoningEffort::Ultra), Some("medium"), Some(&["message"]), ThreadHistoryMode::Legacy; "encrypted")]
+#[test_case(Some("gpt-5.6-luna"), None, Some(ReasoningEffort::Ultra), Some("medium"), Some(&["message"]), ThreadHistoryMode::Legacy; "luna encrypted leaf")]
+#[test_case(Some("gpt-5.5"), Some(ReasoningEffort::High), Some(ReasoningEffort::Ultra), Some("high"), Some(&["message"]), ThreadHistoryMode::Paginated; "legacy encrypted leaf")]
+#[test_case(None, None, Some(ReasoningEffort::Persistent), Some("disabled"), Some(&["message"]), ThreadHistoryMode::Paginated; "inherited persistent effort")]
+#[test_case(None, None, None, None, Some(&["message"]), ThreadHistoryMode::Legacy; "unknown model without effort default")]
 #[tokio::test]
 async fn multi_agent_v2_spawn_sends_agent_message_to_child(
     model: Option<&str>,
     reasoning_effort: Option<ReasoningEffort>,
     parent_reasoning_effort: Option<ReasoningEffort>,
     expected_reasoning_effort: Option<&str>,
-    plaintext: bool,
+    encrypted_function_args: Option<&[&str]>,
     history_mode: ThreadHistoryMode,
 ) -> Result<()> {
     let output: &'static Mutex<Vec<u8>> = Box::leak(Box::new(Mutex::new(Vec::new())));
@@ -2453,6 +2455,7 @@ async fn multi_agent_v2_spawn_sends_agent_message_to_child(
     );
 
     let server = start_mock_server().await;
+    let plaintext = matches!(encrypted_function_args, None | Some([]));
     let message = if plaintext {
         "plaintext delegated task"
     } else {
@@ -2478,8 +2481,8 @@ async fn multi_agent_v2_spawn_sends_agent_message_to_child(
         "spawn_agent",
         &spawn_args,
     );
-    if plaintext {
-        spawn_event["item"]["encrypted_function_args"] = json!([]);
+    if let Some(args) = encrypted_function_args {
+        spawn_event["item"]["encrypted_function_args"] = json!(args);
     }
     mount_sse_once_match(
         &server,
@@ -2609,16 +2612,17 @@ async fn multi_agent_v2_spawn_sends_agent_message_to_child(
             }),
         ]
     };
+    let expected_messages = json!([{
+        "type": "agent_message",
+        "author": "/root",
+        "recipient": "/root/worker",
+        "content": content,
+    }]);
     assert_eq!(
         strip_response_item_ids_from_json(strip_metadata_from_json(Value::Array(
             child_request.inputs_of_type("agent_message"),
         ))),
-        Value::Array(vec![json!({
-            "type": "agent_message",
-            "author": "/root",
-            "recipient": "/root/worker",
-            "content": content,
-        })])
+        expected_messages
     );
     if model.is_some() {
         let declares_collaboration = |tools: &Value| {
@@ -2656,15 +2660,17 @@ async fn multi_agent_v2_spawn_sends_agent_message_to_child(
             );
         }
     }
+    let parent_request = parent_request_log.single_request();
+    let replayed_spawn = parent_request
+        .inputs_of_type("function_call")
+        .into_iter()
+        .find(|item| item["call_id"] == SPAWN_CALL_ID)
+        .expect("replayed spawn");
+    assert_eq!(
+        replayed_spawn.get("encrypted_function_args").cloned(),
+        encrypted_function_args.map(|args| json!(args)),
+    );
     if plaintext {
-        let parent_request = parent_request_log.single_request();
-        assert!(
-            parent_request.input().iter().any(|item| {
-                item["call_id"].as_str() == Some(SPAWN_CALL_ID)
-                    && item["encrypted_function_args"] == json!([])
-            }),
-            "plaintext function-call metadata should survive replay"
-        );
         assert_eq!(
             tool_call_metadata(parent_request.function_call_output(SPAWN_CALL_ID)),
             json!({
@@ -2684,6 +2690,32 @@ async fn multi_agent_v2_spawn_sends_agent_message_to_child(
         .into_iter()
         .find(|thread_id| *thread_id != root_thread_id)
         .expect("child thread ID");
+    let child = test.thread_manager.get_thread(child_thread_id).await?;
+    child.ensure_rollout_materialized().await;
+    child.flush_rollout().await?;
+    let history = test
+        .thread_store
+        .load_latest_model_context(LoadThreadHistoryParams {
+            thread_id: child_thread_id,
+            include_archived: false,
+        })
+        .await?;
+    let saved_messages = history
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::ResponseItem(envelope)
+                if matches!(envelope.item, ResponseItem::AgentMessage { .. }) =>
+            {
+                Some(&envelope.item)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        strip_response_item_ids_from_json(strip_metadata_from_json(json!(saved_messages))),
+        expected_messages
+    );
     let logs = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let logs = String::from_utf8(output.lock().expect("buffer lock").clone())
@@ -2704,6 +2736,9 @@ async fn multi_agent_v2_spawn_sends_agent_message_to_child(
     assert!(send.contains(&format!("receiver_thread_id={child_thread_id}")));
     let logged_message = if plaintext { "[plaintext]" } else { message };
     assert!(send.contains(&format!("content=\"{logged_message}\"")));
+    if plaintext {
+        assert!(!logs.contains(message), "plaintext task leaked into logs");
+    }
 
     let communication_id = log_field(send, "communication_id").expect("communication ID");
     logs.lines()
@@ -2744,7 +2779,7 @@ async fn plaintext_multi_agent_v2_completion_sends_agent_message(
 ) -> Result<()> {
     let server = start_mock_server().await;
     let spawn_args = serde_json::to_string(&json!({
-        "message": "opaque-encrypted-message",
+        "message": CHILD_PROMPT,
         "task_name": "worker",
     }))?;
     mount_sse_once_match(
