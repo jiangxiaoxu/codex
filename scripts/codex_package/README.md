@@ -4,6 +4,32 @@ This package contains the implementation behind `scripts/build_codex_package.py`
 The top-level script is the stable executable entry point; these modules keep the
 package-building logic split by responsibility.
 
+## Windows x64 distribution
+
+On Windows, install Git, Python 3.11 or later, Rust via rustup, and Visual
+Studio Build Tools with the Desktop development with C++ workload and a
+Windows SDK. From the repository root, run the following command.
+
+```powershell
+python scripts/package_windows_x64.py
+```
+
+The script builds the CLI and its helpers using the release profile and the
+committed Cargo lockfile. It unpacks the ZIP, checks the CLI and executor
+versions against the manifest, and starts the Code Mode host and ripgrep.
+The result is `dist/codex-<version>-x86_64-pc-windows-msvc.zip`. Use
+`--output-dir` to choose a different directory. Extract the entire ZIP and
+run `bin\codex.exe`. Keep the bundled resource directories beside `bin`.
+
+In the fork, open **Actions → Package Codex for Windows x64 → Run workflow**,
+select `release`, and download the ZIP from **Artifacts** on the completed run.
+The workflow runs manually on a GitHub-hosted Windows runner. It uses fewer
+parallel jobs, disables LTO and debug symbols, and keeps release optimizations.
+Both paths produce the standard unsigned CLI package without the separate
+native voice runtime. Neither publishes a GitHub Release.
+
+## General package builder
+
 Run the builder through `just`:
 
 ```bash
@@ -92,11 +118,13 @@ corresponding resource flags: `--bwrap-bin` for Linux packages, and
 Windows packages. This keeps package archive creation as a pure staging step
 after signing instead of rebuilding resources.
 
-When the builder compiles `codex-code-mode-host`, it uses Bazel to build the
-target's sandboxed V8 archive and generated Rust bindings, then passes both to
-Cargo. Supplying `--code-mode-host-bin` skips this step even when Cargo needs to
-build other binaries. To build without Bazel, set `V8_FROM_SOURCE=1` or supply
-both `RUSTY_V8_ARCHIVE` and `RUSTY_V8_SRC_BINDING_PATH`.
+When compiling `codex-code-mode-host` for Windows MSVC, the builder downloads
+the matching sandboxed V8 archive and Rust bindings from the Codex release
+specified by the locked V8 version. It verifies both files against the
+repository's SHA-256 manifest under `third_party/v8` before using them.
+Other targets use Bazel by default. Set `V8_FROM_SOURCE=1` to build V8 from
+source, or supply both `RUSTY_V8_ARCHIVE` and `RUSTY_V8_SRC_BINDING_PATH`.
+Supplying `--code-mode-host-bin` skips V8 setup entirely.
 
 `rg` is not built from this repository, so the builder fetches it from the
 DotSlash manifest at `scripts/codex_package/rg`. Downloaded archives are cached

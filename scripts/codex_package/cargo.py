@@ -62,6 +62,8 @@ def build_source_binaries(
             "--profile",
             profile,
         ]
+        if profile == "release":
+            cmd.append("--locked")
         for binary in binaries:
             cmd.extend(["--bin", binary])
 

@@ -138,6 +138,36 @@ class SourceBinariesForTargetTest(unittest.TestCase):
                         resolve.assert_not_called()
                         self.assertIsNone(env)
 
+    def test_release_build_uses_committed_lockfile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            spec = TARGET_SPECS["x86_64-pc-windows-msvc"]
+            for profile in ("release", "dev-small"):
+                with (
+                    self.subTest(profile=profile),
+                    patch.dict(os.environ, {"CARGO_TARGET_DIR": temp_dir}),
+                    patch("codex_package.cargo.subprocess.run") as cargo_run,
+                ):
+                    output = root / spec.target / profile
+                    output.mkdir(parents=True)
+                    touch_file(output / "codex.exe")
+                    helper = touch_file(root / "helper.exe")
+                    build_source_binaries(
+                        spec,
+                        PACKAGE_VARIANTS["codex"],
+                        cargo="cargo",
+                        profile=profile,
+                        entrypoint_bin=None,
+                        code_mode_host_bin=helper,
+                        exec_server_bin=helper,
+                        bwrap_bin=None,
+                        codex_command_runner_bin=helper,
+                        codex_windows_sandbox_setup_bin=helper,
+                    )
+                    self.assertEqual(
+                        "--locked" in cargo_run.call_args.args[0], profile == "release"
+                    )
+
     def test_build_uses_prebuilt_windows_helpers_without_running_cargo(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

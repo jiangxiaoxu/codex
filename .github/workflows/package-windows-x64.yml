@@ -1,0 +1,53 @@
+name: Package Codex for Windows x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    env:
+      # Keep peak memory and intermediate files within a hosted runner's limits.
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.13"
+      - name: Check the Windows packaging tools
+        env:
+          CODEX_REPO_ROOT: ${{ github.workspace }}
+        run: >-
+          python -m unittest
+          scripts.codex_package.test_windows_x64
+          scripts.codex_package.test_v8
+          scripts.codex_package.test_build_cargo_v8
+          scripts.codex_package.test_cargo
+          scripts.codex_package.test_cli
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: ./.github/actions/setup-msvc-env
+        with:
+          target: x86_64-pc-windows-msvc
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Use the pinned V8 crate without Chromium submodules
+        run: python .github/scripts/prebuilt_v8_source.py
+      - name: Build and verify the CLI package
+        run: python scripts/package_windows_x64.py
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: dist/codex-*-x86_64-pc-windows-msvc.zip
+          archive: false
+          if-no-files-found: error
