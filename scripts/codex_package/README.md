@@ -17,16 +17,72 @@ python scripts/package_windows_x64.py
 The script builds the CLI and its helpers using the release profile and the
 committed Cargo lockfile. It unpacks the ZIP, checks the CLI and executor
 versions against the manifest, and starts the Code Mode host and ripgrep.
-The result is `dist/codex-<version>-x86_64-pc-windows-msvc.zip`. Use
-`--output-dir` to choose a different directory. Extract the entire ZIP and
-run `bin\codex.exe`. Keep the bundled resource directories beside `bin`.
+It uses the same verified files for the npm package. Both artifacts and their
+SHA-256 digests are reported at the end. Use `--output-dir` to override `dist`.
+
+- Extract all of `codex-<version>-x86_64-pc-windows-msvc.zip` for portable
+  use. Run `bin\codex.exe` with the resource directories beside `bin`.
+- Install `codex-<version>-x86_64-pc-windows-msvc.tgz` with npm to use the
+  fork through the global `codex` command. The archive includes the Windows
+  x64 dependency and works offline.
 
 In the fork, open **Actions → Package Codex for Windows x64 → Run workflow**,
-select `release`, and download the ZIP from **Artifacts** on the completed run.
-The workflow runs manually on a GitHub-hosted Windows runner. It uses fewer
-parallel jobs, disables LTO and debug symbols, and keeps release optimizations.
-Both paths produce the standard unsigned CLI package without the separate
-native voice runtime. Neither publishes a GitHub Release.
+select `release`, and download either file from **Artifacts** on the completed
+run. The manual workflow checks both launch paths in an isolated npm prefix
+on a GitHub-hosted Windows runner. It limits parallel jobs, disables LTO and
+debug symbols, and keeps release optimizations. Both builds produce unsigned
+CLI packages without the separate native voice runtime. Neither publishes
+to npm or creates a GitHub Release.
+
+### Install or replace a fork build
+
+The fork uses the Cargo workspace version for the binaries, package metadata
+and filenames. For example, the first build based on upstream
+`rust-v0.180.0` has version `0.180.0-jiangxiaoxu-fork.1` and Git tag
+`v0.180.0-jiangxiaoxu-fork.1`. SemVer orders this prerelease before
+`0.180.0`. Use a new suffix for each new build on the same upstream release.
+
+The private tarball keeps the package name `@openai/codex` so installing it
+replaces the global npm CLI for this prefix. Finish active work and close
+clients that use the binaries before switching. With Windows x64 Node.js
+and npm installed, run these commands in a regular PowerShell window from
+the repository root, adjusting the path if you downloaded the tarball.
+
+```powershell
+npm i -g --offline .\dist\codex-0.180.0-jiangxiaoxu-fork.1-x86_64-pc-windows-msvc.tgz
+codex --version
+```
+
+The banner should be `codex-cli 0.180.0-jiangxiaoxu-fork.1`. A client that uses
+the managed Windows app-server daemon can keep running a different build.
+To switch that daemon too, use the same Windows user and `CODEX_HOME` as
+the client. Run these commands without elevation and confirm the package
+path and version when prompted. Replacing a running daemon restarts it and
+can interrupt active or queued work.
+
+```powershell
+codex app-server daemon update --from-cli
+codex app-server daemon start
+codex app-server daemon version
+```
+
+Check `appServerVersion` before reopening the client. The daemon stays pinned
+until you explicitly change it. Repeat the install and pin steps for a new
+fork tarball. The standard `codex update` command can replace the npm CLI with
+an upstream build while leaving a pinned daemon unchanged.
+
+To restore the latest public versions, close clients again and run the
+following commands online. The daemon update without `--from-cli` restores
+the production update channel. Skip the daemon commands if you only installed
+the CLI and never selected the fork as your daemon.
+
+```powershell
+npm i -g @openai/codex@latest
+codex --version
+codex app-server daemon update
+codex app-server daemon start
+codex app-server daemon version
+```
 
 ## General package builder
 

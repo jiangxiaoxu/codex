@@ -23,12 +23,17 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: "3.13"
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
       - name: Check the Windows packaging tools
         env:
           CODEX_REPO_ROOT: ${{ github.workspace }}
         run: >-
           python -m unittest
           scripts.codex_package.test_windows_x64
+          scripts.codex_package.test_windows_npm
           scripts.codex_package.test_v8
           scripts.codex_package.test_build_cargo_v8
           scripts.codex_package.test_cargo
@@ -46,8 +51,28 @@ jobs:
         run: python .github/scripts/prebuilt_v8_source.py
       - name: Build and verify the CLI package
         run: python scripts/package_windows_x64.py
+      - name: Install the npm package offline and check both launch paths
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP "npm smoke"
+          $env:CODEX_HOME = Join-Path $env:GITHUB_WORKSPACE "dist/codex-home"
+          New-Item -ItemType Directory -Path $env:CODEX_HOME | Out-Null
+          $tarball = Get-Item dist/codex-*-x86_64-pc-windows-msvc.tgz
+          npm.cmd install --global --prefix $prefix --offline --ignore-scripts --no-audit --no-fund $tarball.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = Join-Path $prefix "node_modules/@openai/codex"
+          $version = (Get-Content -Raw "$package/package.json" | ConvertFrom-Json).version
+          $native = "$package/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+          foreach ($command in "$prefix/codex.cmd", $native) {
+            $banner = & $command --version
+            if ($LASTEXITCODE -or $banner -ne "codex-cli $version") { throw "Unexpected version from $command ($banner)" }
+          }
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           path: dist/codex-*-x86_64-pc-windows-msvc.zip
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: dist/codex-*-x86_64-pc-windows-msvc.tgz
           archive: false
           if-no-files-found: error

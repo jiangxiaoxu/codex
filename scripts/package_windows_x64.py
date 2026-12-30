@@ -1,4 +1,4 @@
-"""Build and smoke-test the Windows x64 Codex CLI distribution."""
+"""Build a portable Windows x64 ZIP and a self-contained npm package."""
 
 import argparse
 import hashlib
@@ -10,9 +10,37 @@ import sys
 import tempfile
 import zipfile
 
+from package_windows_npm import TARGET
+from package_windows_npm import build_npm_package
+
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = "x86_64-pc-windows-msvc"
+
+
+def publish_archives(archive: Path, tarball: Path, output: Path) -> None:
+    zip_path = output / tarball.with_suffix(".zip").name
+    npm_path = output / tarball.name
+    digests = {}
+    for source, destination in ((archive, zip_path), (tarball, npm_path)):
+        with source.open("rb") as stream:
+            digests[destination.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+
+    # Windows can refuse to replace an open file. Restore the previous pair
+    # if the second rename fails during a rebuild of the same version.
+    previous = archive.parent / "previous.zip"
+    if zip_path.is_file():
+        zip_path.replace(previous)
+    try:
+        archive.replace(zip_path)
+        tarball.replace(npm_path)
+    except OSError:
+        if previous.exists():
+            previous.replace(zip_path)
+        elif not archive.exists():
+            zip_path.replace(archive)
+        raise
+    for name, digest in digests.items():
+        print(f"{digest}  {name}")
 
 
 def main() -> None:
@@ -33,7 +61,7 @@ def main() -> None:
     }
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    # Stage beside the destination so a failed build never replaces a usable ZIP.
+    # Build and verify both formats before replacing either previous artifact.
     with tempfile.TemporaryDirectory(dir=output) as directory:
         stage = Path(directory)
         archive = stage / "package.zip"
@@ -84,13 +112,13 @@ def main() -> None:
                 check=True,
                 timeout=45,
             )
-        destination = output / f"codex-{version}-{TARGET}.zip"
-        with archive.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        archive.replace(destination)
-    print(f"codex-cli {version} ({commit})")
-    print(f"{digest}  {destination.name}")
-    print(f"Verified package at {destination}")
+        tarball = build_npm_package(unpacked, stage, version)
+        with zipfile.ZipFile(archive, "a") as package:
+            for name in ("LICENSE", "NOTICE"):
+                package.write(ROOT / name, name)
+        print(f"codex-cli {version} ({commit})")
+        publish_archives(archive, tarball, output)
+    print(f"Packages written to {output}")
 
 
 if __name__ == "__main__":
